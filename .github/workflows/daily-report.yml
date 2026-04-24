@@ -24,6 +24,6 @@ jobs:
       - name: Run Lighthouse and post to ClickUp
         run: npm start
         env:
-          TARGET_URL: https://www.rotoq.com/
+          TARGET_URL: https://www.rotoq360.com/
           CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN }}
           CLICKUP_LIST_ID: ${{ secrets.CLICKUP_LIST_ID }}

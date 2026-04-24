@@ -1,7 +1,7 @@
 import lighthouse from 'lighthouse';
 import * as chromeLauncher from 'chrome-launcher';
 
-const TARGET_URL = process.env.TARGET_URL || 'https://www.rotoq.com/';
+const TARGET_URL = process.env.TARGET_URL || 'https://www.rotoq360.com/';
 const CLICKUP_TOKEN = process.env.CLICKUP_TOKEN;
 const CLICKUP_LIST_ID = process.env.CLICKUP_LIST_ID;
 
@@ -49,7 +49,7 @@ async function uploadToPagedrop(htmlContent) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'User-Agent': 'rotoq-lighthouse-bot/1.0 (GitHub Actions)',
+      'User-Agent': 'curl/8.5.0',
     },
     body: JSON.stringify({
       html: htmlContent,
