@@ -2,7 +2,7 @@ import lighthouse from 'lighthouse';
 import * as chromeLauncher from 'chrome-launcher';
 import { spawnSync } from 'child_process';
 
-const TARGET_URL = process.env.TARGET_URL || 'https://www.rotoq360.com/';
+const TARGET_URL = process.env.TARGET_URL || 'https://rotoq360.com/';
 const CLICKUP_TOKEN = process.env.CLICKUP_TOKEN;
 const CLICKUP_LIST_ID = process.env.CLICKUP_LIST_ID;
 
