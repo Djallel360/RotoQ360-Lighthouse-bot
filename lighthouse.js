@@ -1,5 +1,6 @@
 import lighthouse from 'lighthouse';
 import * as chromeLauncher from 'chrome-launcher';
+import { spawnSync } from 'child_process';
 
 const TARGET_URL = process.env.TARGET_URL || 'https://www.rotoq360.com/';
 const CLICKUP_TOKEN = process.env.CLICKUP_TOKEN;
@@ -42,7 +43,53 @@ async function runLighthouse() {
   }
 }
 
-async function postToClickUp(scores, htmlContent) {
+// Upload HTML to pagedrop.io by shelling out to curl. Node's fetch gets blocked
+// by TLS fingerprinting; curl is what their docs explicitly recommend.
+function uploadToPagedrop(htmlContent) {
+  const payload = JSON.stringify({
+    html: htmlContent,
+    ttl: '3d', // options: '1h', '1d', '3d', 'once'
+  });
+
+  const result = spawnSync(
+    'curl',
+    [
+      '-s', // silent (no progress bar)
+      '-X', 'POST',
+      'https://pagedrop.io/api/upload',
+      '-H', 'Content-Type: application/json',
+      '--data-binary', '@-', // read body from stdin
+    ],
+    {
+      input: payload,
+      encoding: 'utf8',
+      maxBuffer: 50 * 1024 * 1024, // Lighthouse reports can be a few MB
+    }
+  );
+
+  if (result.status !== 0) {
+    throw new Error(`curl exited with status ${result.status}: ${result.stderr}`);
+  }
+
+  let data;
+  try {
+    data = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(`Failed to parse pagedrop response: ${result.stdout}`);
+  }
+
+  if (data.error || data.success === false) {
+    throw new Error(`Pagedrop upload failed: ${JSON.stringify(data)}`);
+  }
+
+  const url = data.url || data.shareUrl || data.link;
+  if (!url) {
+    throw new Error(`Pagedrop response missing URL: ${JSON.stringify(data)}`);
+  }
+  return url;
+}
+
+async function postToClickUp(scores, reportUrl) {
   const date = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 
   const description =
@@ -53,11 +100,10 @@ async function postToClickUp(scores, htmlContent) {
     `- SEO: ${scores.seo}\n` +
     `- LCP: ${scores.lcp} ms\n` +
     `- INP: ${scores.inp} ms\n` +
-    `- CLS: ${scores.cls}\n\n` +
-    `Full HTML report attached below.`;
+    `- CLS: ${scores.cls}\n` +
+    `- [HTML Report](${reportUrl})`;
 
-  // Step 1: create the task
-  const createRes = await fetch(
+  const response = await fetch(
     `https://api.clickup.com/api/v2/list/${CLICKUP_LIST_ID}/task`,
     {
       method: 'POST',
@@ -72,32 +118,9 @@ async function postToClickUp(scores, htmlContent) {
     }
   );
 
-  if (!createRes.ok) {
-    throw new Error(`ClickUp task create failed: ${createRes.status} ${await createRes.text()}`);
+  if (!response.ok) {
+    throw new Error(`ClickUp task create failed: ${response.status} ${await response.text()}`);
   }
-
-  const task = await createRes.json();
-  const taskId = task.id;
-
-  // Step 2: attach the HTML report to the task
-  const form = new FormData();
-  const blob = new Blob([htmlContent], { type: 'text/html' });
-  form.append('attachment', blob, `lighthouse-${date}.html`);
-
-  const attachRes = await fetch(
-    `https://api.clickup.com/api/v2/task/${taskId}/attachment`,
-    {
-      method: 'POST',
-      headers: { Authorization: CLICKUP_TOKEN },
-      body: form,
-    }
-  );
-
-  if (!attachRes.ok) {
-    throw new Error(`ClickUp attachment failed: ${attachRes.status} ${await attachRes.text()}`);
-  }
-
-  console.log(`Task created: ${task.url}`);
 }
 
 (async () => {
@@ -107,8 +130,12 @@ async function postToClickUp(scores, htmlContent) {
 
     console.log('Scores:', scores);
 
-    console.log('Posting to ClickUp with attached HTML report...');
-    await postToClickUp(scores, html);
+    console.log('Uploading HTML report to pagedrop.io (via curl)...');
+    const reportUrl = uploadToPagedrop(html);
+    console.log(`Report uploaded: ${reportUrl}`);
+
+    console.log('Posting to ClickUp...');
+    await postToClickUp(scores, reportUrl);
 
     console.log('Done.');
   } catch (err) {
