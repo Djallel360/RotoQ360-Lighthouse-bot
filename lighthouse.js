@@ -4,10 +4,11 @@ import { spawnSync } from 'child_process';
 
 const TARGET_URL = process.env.TARGET_URL || 'https://rotoq360.com/';
 const CLICKUP_TOKEN = process.env.CLICKUP_TOKEN;
-const CLICKUP_LIST_ID = process.env.CLICKUP_LIST_ID;
+const CLICKUP_CHANNEL_ID = process.env.CLICKUP_CHANNEL_ID;
+const CLICKUP_WORKSPACE_ID = process.env.CLICKUP_WORKSPACE_ID;
 
-if (!CLICKUP_TOKEN || !CLICKUP_LIST_ID) {
-  console.error('Missing CLICKUP_TOKEN or CLICKUP_LIST_ID environment variable');
+if (!CLICKUP_TOKEN || !CLICKUP_CHANNEL_ID || !CLICKUP_WORKSPACE_ID) {
+  console.error('Missing CLICKUP_TOKEN, CLICKUP_CHANNEL_ID, or CLICKUP_WORKSPACE_ID environment variable');
   process.exit(1);
 }
 
@@ -90,10 +91,8 @@ function uploadToPagedrop(htmlContent) {
 }
 
 async function postToClickUp(scores, reportUrl) {
-  const date = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-
-  const description =
-    `Daily Lighthouse report for [${TARGET_URL}](${TARGET_URL})\n\n` +
+  const content =
+    `**Daily Lighthouse report for [${TARGET_URL}](${TARGET_URL})**\n` +
     `- Performance: ${scores.performance}\n` +
     `- Accessibility: ${scores.accessibility}\n` +
     `- Best Practices: ${scores.bestPractices}\n` +
@@ -104,7 +103,7 @@ async function postToClickUp(scores, reportUrl) {
     `- [HTML Report](${reportUrl})`;
 
   const response = await fetch(
-    `https://api.clickup.com/api/v2/list/${CLICKUP_LIST_ID}/task`,
+    `https://api.clickup.com/api/v3/workspaces/${CLICKUP_WORKSPACE_ID}/chat/channels/${CLICKUP_CHANNEL_ID}/messages`,
     {
       method: 'POST',
       headers: {
@@ -112,14 +111,15 @@ async function postToClickUp(scores, reportUrl) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        name: `Daily Lighthouse report — ${date}`,
-        markdown_description: description,
+        type: 'message',
+        content,
+        content_format: 'text/md',
       }),
     }
   );
 
   if (!response.ok) {
-    throw new Error(`ClickUp task create failed: ${response.status} ${await response.text()}`);
+    throw new Error(`ClickUp chat post failed: ${response.status} ${await response.text()}`);
   }
 }
 

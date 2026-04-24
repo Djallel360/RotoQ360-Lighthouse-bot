@@ -25,4 +25,5 @@ jobs:
         env:
           TARGET_URL: https://rotoq360.com/
           CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN }}
-          CLICKUP_LIST_ID: ${{ secrets.CLICKUP_LIST_ID }}
+          CLICKUP_CHANNEL_ID: ${{ secrets.CLICKUP_CHANNEL_ID }}
+          CLICKUP_WORKSPACE_ID: '90121494701'
