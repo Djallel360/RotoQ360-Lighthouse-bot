@@ -1,0 +1,30 @@
+name: Daily Lighthouse Report
+
+on:
+  schedule:
+    # 7:57 AM UTC daily. Adjust cron for your timezone.
+    # Cron format: minute hour day-of-month month day-of-week
+    - cron: '57 7 * * *'
+  workflow_dispatch: # allows manual "Run workflow" button in Actions tab
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Lighthouse and post to ClickUp
+        run: npm start
+        env:
+          TARGET_URL: https://www.rotoq.com/
+          CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN }}
+          CLICKUP_LIST_ID: ${{ secrets.CLICKUP_LIST_ID }}
+          PAGEDROP_API_KEY: ${{ secrets.PAGEDROP_API_KEY }}

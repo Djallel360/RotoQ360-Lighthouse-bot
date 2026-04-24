@@ -1,0 +1,16 @@
+{
+  "name": "rotoq-lighthouse-bot",
+  "version": "1.0.0",
+  "description": "Daily Lighthouse report for rotoq, posted to Slack",
+  "type": "module",
+  "scripts": {
+    "start": "node lighthouse.js"
+  },
+  "dependencies": {
+    "chrome-launcher": "^1.1.2",
+    "lighthouse": "^12.2.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
