@@ -4,7 +4,6 @@ import * as chromeLauncher from 'chrome-launcher';
 const TARGET_URL = process.env.TARGET_URL || 'https://www.rotoq.com/';
 const CLICKUP_TOKEN = process.env.CLICKUP_TOKEN;
 const CLICKUP_LIST_ID = process.env.CLICKUP_LIST_ID;
-const PAGEDROP_API_KEY = process.env.PAGEDROP_API_KEY;
 
 if (!CLICKUP_TOKEN || !CLICKUP_LIST_ID) {
   console.error('Missing CLICKUP_TOKEN or CLICKUP_LIST_ID environment variable');
@@ -43,16 +42,16 @@ async function runLighthouse() {
   }
 }
 
-// Uploads the HTML report to pagedrop.io and returns the public URL.
-// NOTE: adjust the endpoint/headers to match pagedrop.io's actual API.
+// Uploads the HTML report to pagedrop.io. Public API, no auth required.
+// See: https://pagedrop.io/  (POST /api/upload, body: { html, ttl })
 async function uploadToPagedrop(htmlContent) {
   const response = await fetch('https://pagedrop.io/api/upload', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${PAGEDROP_API_KEY}`,
-      'Content-Type': 'text/html',
-    },
-    body: htmlContent,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      html: htmlContent,
+      ttl: '3d', // options: '1h', '1d', '3d', 'once'
+    }),
   });
 
   if (!response.ok) {
@@ -60,7 +59,13 @@ async function uploadToPagedrop(htmlContent) {
   }
 
   const data = await response.json();
-  return data.url; // e.g. https://wise-bamboo-0qjb.pagedrop.io
+  // Response typically includes a `url` field like https://slug.pagedrop.io
+  // Fall back to other common field names just in case the schema varies.
+  const url = data.url || data.shareUrl || data.link;
+  if (!url) {
+    throw new Error(`Pagedrop response missing URL field: ${JSON.stringify(data)}`);
+  }
+  return url;
 }
 
 async function postToClickUp(scores, reportUrl) {

@@ -22,8 +22,6 @@ Daily Lighthouse report for https://www.rotoq.com/
 - HTML Report (link)
 ```
 
-You can close/archive tasks as you review them.
-
 ## Setup (one-time)
 
 ### 1. Push this repo to GitHub
@@ -52,24 +50,21 @@ The URL looks like:
 https://app.clickup.com/<team_id>/v/li/<list_id>
 ```
 
-The `<list_id>` is what you need — usually a 9-digit number.
+The `<list_id>` is what you need.
 
-### 4. Get your pagedrop.io API key
-
-Sign in at pagedrop.io and grab an API key from your dashboard. If pagedrop.io's
-upload API differs from what's in `lighthouse.js` (the `uploadToPagedrop`
-function), adjust the endpoint and headers to match their docs.
-
-### 5. Add secrets to GitHub
+### 4. Add secrets to GitHub
 
 In your repo: **Settings → Secrets and variables → Actions → New repository secret**
 
-Add three secrets:
+Add two secrets:
 - `CLICKUP_TOKEN` → the `pk_...` token from step 2
 - `CLICKUP_LIST_ID` → the list ID from step 3
-- `PAGEDROP_API_KEY` → the pagedrop.io API key from step 4
 
-### 6. Adjust the schedule (optional)
+**Note on pagedrop.io:** no API key, no signup needed — it's a public API.
+Reports are set to auto-expire after 3 days (change `ttl` in `lighthouse.js` if
+you want `1h`, `1d`, or `once`).
+
+### 5. Adjust the schedule (optional)
 
 Edit `.github/workflows/daily-report.yml`. The cron expression is in UTC.
 
@@ -83,7 +78,7 @@ Edit `.github/workflows/daily-report.yml`. The cron expression is in UTC.
 GitHub's scheduler can be delayed by a few minutes during high load — don't
 rely on it for second-precise timing.
 
-### 7. Test it
+### 6. Test it
 
 In GitHub → **Actions** tab → **Daily Lighthouse Report** → **Run workflow**.
 Check the ClickUp list within a minute or two.
@@ -95,7 +90,6 @@ npm install
 export TARGET_URL=https://www.rotoq.com/
 export CLICKUP_TOKEN=pk_...
 export CLICKUP_LIST_ID=123456789
-export PAGEDROP_API_KEY=your-key
 npm start
 ```
 
@@ -110,6 +104,9 @@ npm start
   To force desktop, pass a config to `lighthouse()` — see Lighthouse docs.
 - **Different metrics:** the raw Lighthouse result (`lhr`) has everything.
   Add more fields to the `scores` object in `runLighthouse()`.
+- **Longer report retention:** change `ttl` in `uploadToPagedrop()`. Valid
+  values: `'1h'`, `'1d'`, `'3d'`, `'once'`. For permanent hosting, consider
+  committing the HTML report to a `gh-pages` branch instead.
 - **Assignees, tags, priority, custom fields:** ClickUp's create-task API
   accepts `assignees`, `tags`, `priority`, `custom_fields`. Add them to the
   body in `postToClickUp()`.

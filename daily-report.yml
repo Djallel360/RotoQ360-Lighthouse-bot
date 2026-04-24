@@ -27,4 +27,3 @@ jobs:
           TARGET_URL: https://www.rotoq.com/
           CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN }}
           CLICKUP_LIST_ID: ${{ secrets.CLICKUP_LIST_ID }}
-          PAGEDROP_API_KEY: ${{ secrets.PAGEDROP_API_KEY }}
