@@ -82,7 +82,7 @@ function uploadToPagedrop(htmlContent) {
     throw new Error(`Pagedrop upload failed: ${JSON.stringify(data)}`);
   }
 
-  const url = data.url || data.shareUrl || data.link;
+  const url = data.url || data.data?.url || data.shareUrl || data.link;
   if (!url) {
     throw new Error(`Pagedrop response missing URL: ${JSON.stringify(data)}`);
   }
