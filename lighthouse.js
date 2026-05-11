@@ -62,50 +62,70 @@ async function runLighthouse(formFactor) {
   }
 }
 
+// Sleep helper for spacing out requests.
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 // Upload HTML to pagedrop.io by shelling out to curl. Node's fetch gets blocked
 // by TLS fingerprinting; curl is what their docs explicitly recommend.
-function uploadToPagedrop(htmlContent) {
+// Retries on 429 (rate limit) with exponential backoff.
+async function uploadToPagedrop(htmlContent, maxAttempts = 4) {
   const payload = JSON.stringify({
     html: htmlContent,
     ttl: '3d', // options: '1h', '1d', '3d', 'once'
   });
 
-  const result = spawnSync(
-    'curl',
-    [
-      '-s', // silent (no progress bar)
-      '-X', 'POST',
-      'https://pagedrop.io/api/upload',
-      '-H', 'Content-Type: application/json',
-      '--data-binary', '@-', // read body from stdin
-    ],
-    {
-      input: payload,
-      encoding: 'utf8',
-      maxBuffer: 50 * 1024 * 1024, // Lighthouse reports can be a few MB
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const result = spawnSync(
+      'curl',
+      [
+        '-s', // silent (no progress bar)
+        '-X', 'POST',
+        'https://pagedrop.io/api/upload',
+        '-H', 'Content-Type: application/json',
+        '--data-binary', '@-', // read body from stdin
+      ],
+      {
+        input: payload,
+        encoding: 'utf8',
+        maxBuffer: 50 * 1024 * 1024, // Lighthouse reports can be a few MB
+      }
+    );
+
+    if (result.status !== 0) {
+      throw new Error(`curl exited with status ${result.status}: ${result.stderr}`);
     }
-  );
 
-  if (result.status !== 0) {
-    throw new Error(`curl exited with status ${result.status}: ${result.stderr}`);
+    let data;
+    try {
+      data = JSON.parse(result.stdout);
+    } catch {
+      throw new Error(`Failed to parse pagedrop response: ${result.stdout}`);
+    }
+
+    // Rate-limited — wait and retry.
+    if (data.error?.code === '429' || data.error?.code === 429) {
+      const backoffMs = 15000 * attempt; // 15s, 30s, 45s
+      lastError = `Pagedrop rate limit (attempt ${attempt}/${maxAttempts})`;
+      console.log(`${lastError}, waiting ${backoffMs / 1000}s before retry...`);
+      await sleep(backoffMs);
+      continue;
+    }
+
+    if (data.error || data.success === false) {
+      throw new Error(`Pagedrop upload failed: ${JSON.stringify(data)}`);
+    }
+
+    const url = data.url || data.data?.url || data.shareUrl || data.link;
+    if (!url) {
+      throw new Error(`Pagedrop response missing URL: ${JSON.stringify(data)}`);
+    }
+    return url;
   }
 
-  let data;
-  try {
-    data = JSON.parse(result.stdout);
-  } catch {
-    throw new Error(`Failed to parse pagedrop response: ${result.stdout}`);
-  }
-
-  if (data.error || data.success === false) {
-    throw new Error(`Pagedrop upload failed: ${JSON.stringify(data)}`);
-  }
-
-  const url = data.url || data.data?.url || data.shareUrl || data.link;
-  if (!url) {
-    throw new Error(`Pagedrop response missing URL: ${JSON.stringify(data)}`);
-  }
-  return url;
+  throw new Error(`Pagedrop upload failed after ${maxAttempts} attempts: ${lastError}`);
 }
 
 function formatScoresBlock(label, scores, reportUrl) {
@@ -125,9 +145,9 @@ function formatScoresBlock(label, scores, reportUrl) {
 async function postToClickUp(mobileResult, desktopResult) {
   const content =
     `**Daily Lighthouse report for [${TARGET_URL}](${TARGET_URL})**\n\n` +
-    formatScoresBlock('Mobile', mobileResult.scores, mobileResult.reportUrl) +
+    formatScoresBlock('📱 Mobile', mobileResult.scores, mobileResult.reportUrl) +
     `\n\n` +
-    formatScoresBlock('Desktop', desktopResult.scores, desktopResult.reportUrl);
+    formatScoresBlock('💻 Desktop', desktopResult.scores, desktopResult.reportUrl);
 
   const response = await fetch(
     `https://api.clickup.com/api/v3/workspaces/${CLICKUP_WORKSPACE_ID}/chat/channels/${CLICKUP_CHANNEL_ID}/messages`,
@@ -157,15 +177,19 @@ async function postToClickUp(mobileResult, desktopResult) {
     console.log('Mobile scores:', mobile.scores);
 
     console.log('Uploading mobile HTML report to pagedrop.io...');
-    const mobileReportUrl = uploadToPagedrop(mobile.html);
+    const mobileReportUrl = await uploadToPagedrop(mobile.html);
     console.log(`Mobile report: ${mobileReportUrl}`);
 
     console.log(`Running Lighthouse (desktop) for ${TARGET_URL}...`);
     const desktop = await runLighthouse('desktop');
     console.log('Desktop scores:', desktop.scores);
 
+    // Pre-emptive pause to avoid pagedrop's rate limit between back-to-back uploads.
+    console.log('Pausing 20s before second upload to respect pagedrop rate limits...');
+    await sleep(20000);
+
     console.log('Uploading desktop HTML report to pagedrop.io...');
-    const desktopReportUrl = uploadToPagedrop(desktop.html);
+    const desktopReportUrl = await uploadToPagedrop(desktop.html);
     console.log(`Desktop report: ${desktopReportUrl}`);
 
     console.log('Posting to ClickUp...');
