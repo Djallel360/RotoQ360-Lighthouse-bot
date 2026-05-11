@@ -45,6 +45,17 @@ async function runLighthouse(formFactor) {
 
     const lhr = result.lhr;
 
+    // Detect a fundamentally broken run (page failed to load, timeout, etc.)
+    if (lhr.runtimeError) {
+      throw new Error(
+        `Lighthouse ${formFactor} run failed: ${lhr.runtimeError.message} (code: ${lhr.runtimeError.code})`
+      );
+    }
+
+    const lcpValue = lhr.audits['largest-contentful-paint']?.numericValue;
+    const clsValue = lhr.audits['cumulative-layout-shift']?.numericValue;
+    const inpValue = lhr.audits['interaction-to-next-paint']?.numericValue;
+
     return {
       html: result.report, // HTML string
       scores: {
@@ -52,9 +63,9 @@ async function runLighthouse(formFactor) {
         accessibility: Math.round(lhr.categories.accessibility.score * 100),
         bestPractices: Math.round(lhr.categories['best-practices'].score * 100),
         seo: Math.round(lhr.categories.seo.score * 100),
-        lcp: Math.round(lhr.audits['largest-contentful-paint'].numericValue),
-        inp: Math.round(lhr.audits['interaction-to-next-paint']?.numericValue ?? 0),
-        cls: Number(lhr.audits['cumulative-layout-shift'].numericValue.toFixed(3)),
+        lcp: Number.isFinite(lcpValue) ? Math.round(lcpValue) : 'n/a',
+        inp: Number.isFinite(inpValue) ? Math.round(inpValue) : 0,
+        cls: Number.isFinite(clsValue) ? Number(clsValue.toFixed(3)) : 'n/a',
       },
     };
   } finally {
@@ -170,10 +181,36 @@ async function postToClickUp(mobileResult, desktopResult) {
   }
 }
 
+// Run Lighthouse with one automatic retry if performance score is 0 or LCP is missing.
+async function runLighthouseWithRetry(formFactor) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await runLighthouse(formFactor);
+      const looksBroken =
+        result.scores.performance === 0 || result.scores.lcp === 'n/a';
+      if (looksBroken && attempt === 1) {
+        console.log(
+          `${formFactor} run looked broken (perf=${result.scores.performance}, lcp=${result.scores.lcp}). Retrying once...`
+        );
+        await sleep(5000);
+        continue;
+      }
+      return result;
+    } catch (err) {
+      if (attempt === 1) {
+        console.log(`${formFactor} run threw: ${err.message}. Retrying once...`);
+        await sleep(5000);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 (async () => {
   try {
     console.log(`Running Lighthouse (mobile) for ${TARGET_URL}...`);
-    const mobile = await runLighthouse('mobile');
+    const mobile = await runLighthouseWithRetry('mobile');
     console.log('Mobile scores:', mobile.scores);
 
     console.log('Uploading mobile HTML report to pagedrop.io...');
@@ -181,7 +218,7 @@ async function postToClickUp(mobileResult, desktopResult) {
     console.log(`Mobile report: ${mobileReportUrl}`);
 
     console.log(`Running Lighthouse (desktop) for ${TARGET_URL}...`);
-    const desktop = await runLighthouse('desktop');
+    const desktop = await runLighthouseWithRetry('desktop');
     console.log('Desktop scores:', desktop.scores);
 
     // Pre-emptive pause to avoid pagedrop's rate limit between back-to-back uploads.
