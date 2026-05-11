@@ -12,7 +12,7 @@ if (!CLICKUP_TOKEN || !CLICKUP_CHANNEL_ID || !CLICKUP_WORKSPACE_ID) {
   process.exit(1);
 }
 
-async function runLighthouse() {
+async function runLighthouse(formFactor) {
   const chrome = await chromeLauncher.launch({
     chromeFlags: ['--headless=new', '--no-sandbox', '--disable-gpu'],
   });
@@ -22,6 +22,24 @@ async function runLighthouse() {
       logLevel: 'error',
       output: 'html',
       onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
+      formFactor,
+      // Desktop needs explicit screen + throttling settings, otherwise it
+      // inherits mobile defaults (slow 4G + 4x CPU slowdown).
+      screenEmulation:
+        formFactor === 'desktop'
+          ? { mobile: false, width: 1350, height: 940, deviceScaleFactor: 1, disabled: false }
+          : undefined,
+      throttling:
+        formFactor === 'desktop'
+          ? {
+              rttMs: 40,
+              throughputKbps: 10240,
+              cpuSlowdownMultiplier: 1,
+              requestLatencyMs: 0,
+              downloadThroughputKbps: 0,
+              uploadThroughputKbps: 0,
+            }
+          : undefined,
       port: chrome.port,
     });
 
@@ -90,9 +108,9 @@ function uploadToPagedrop(htmlContent) {
   return url;
 }
 
-async function postToClickUp(scores, reportUrl) {
-  const content =
-    `**Daily Lighthouse report for [${TARGET_URL}](${TARGET_URL})**\n` +
+function formatScoresBlock(label, scores, reportUrl) {
+  return (
+    `**${label}**\n` +
     `- Performance: ${scores.performance}\n` +
     `- Accessibility: ${scores.accessibility}\n` +
     `- Best Practices: ${scores.bestPractices}\n` +
@@ -100,7 +118,16 @@ async function postToClickUp(scores, reportUrl) {
     `- LCP: ${scores.lcp} ms\n` +
     `- INP: ${scores.inp} ms\n` +
     `- CLS: ${scores.cls}\n` +
-    `- [HTML Report](${reportUrl})`;
+    `- [HTML Report](${reportUrl})`
+  );
+}
+
+async function postToClickUp(mobileResult, desktopResult) {
+  const content =
+    `**Daily Lighthouse report for [${TARGET_URL}](${TARGET_URL})**\n\n` +
+    formatScoresBlock('Mobile', mobileResult.scores, mobileResult.reportUrl) +
+    `\n\n` +
+    formatScoresBlock('Desktop', desktopResult.scores, desktopResult.reportUrl);
 
   const response = await fetch(
     `https://api.clickup.com/api/v3/workspaces/${CLICKUP_WORKSPACE_ID}/chat/channels/${CLICKUP_CHANNEL_ID}/messages`,
@@ -125,17 +152,27 @@ async function postToClickUp(scores, reportUrl) {
 
 (async () => {
   try {
-    console.log(`Running Lighthouse for ${TARGET_URL}...`);
-    const { html, scores } = await runLighthouse();
+    console.log(`Running Lighthouse (mobile) for ${TARGET_URL}...`);
+    const mobile = await runLighthouse('mobile');
+    console.log('Mobile scores:', mobile.scores);
 
-    console.log('Scores:', scores);
+    console.log('Uploading mobile HTML report to pagedrop.io...');
+    const mobileReportUrl = uploadToPagedrop(mobile.html);
+    console.log(`Mobile report: ${mobileReportUrl}`);
 
-    console.log('Uploading HTML report to pagedrop.io (via curl)...');
-    const reportUrl = uploadToPagedrop(html);
-    console.log(`Report uploaded: ${reportUrl}`);
+    console.log(`Running Lighthouse (desktop) for ${TARGET_URL}...`);
+    const desktop = await runLighthouse('desktop');
+    console.log('Desktop scores:', desktop.scores);
+
+    console.log('Uploading desktop HTML report to pagedrop.io...');
+    const desktopReportUrl = uploadToPagedrop(desktop.html);
+    console.log(`Desktop report: ${desktopReportUrl}`);
 
     console.log('Posting to ClickUp...');
-    await postToClickUp(scores, reportUrl);
+    await postToClickUp(
+      { scores: mobile.scores, reportUrl: mobileReportUrl },
+      { scores: desktop.scores, reportUrl: desktopReportUrl }
+    );
 
     console.log('Done.');
   } catch (err) {
