@@ -156,9 +156,9 @@ function formatScoresBlock(label, scores, reportUrl) {
 async function postToClickUp(mobileResult, desktopResult) {
   const content =
     `**Daily Lighthouse report for [${TARGET_URL}](${TARGET_URL})**\n\n` +
-    formatScoresBlock('📱 Mobile', mobileResult.scores, mobileResult.reportUrl) +
+    formatScoresBlock('Mobile', mobileResult.scores, mobileResult.reportUrl) +
     `\n\n` +
-    formatScoresBlock('💻 Desktop', desktopResult.scores, desktopResult.reportUrl);
+    formatScoresBlock('Desktop', desktopResult.scores, desktopResult.reportUrl);
 
   const response = await fetch(
     `https://api.clickup.com/api/v3/workspaces/${CLICKUP_WORKSPACE_ID}/chat/channels/${CLICKUP_CHANNEL_ID}/messages`,
