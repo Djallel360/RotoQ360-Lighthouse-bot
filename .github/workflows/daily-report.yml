@@ -4,7 +4,10 @@ on:
   schedule:
     # 8:00 AM Algeria time (UTC+1) = 7:00 AM UTC
     - cron: '0 7 * * *'
-  workflow_dispatch: # allows manual "Run workflow" button in Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed to commit the reports/ folder back to the repo
 
 jobs:
   lighthouse:
@@ -20,10 +23,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Lighthouse and post to ClickUp
+      - name: Run Lighthouse, save reports, post to ClickUp
         run: npm start
         env:
           TARGET_URL: https://rotoq360.com/
           CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN }}
           CLICKUP_CHANNEL_ID: ${{ secrets.CLICKUP_CHANNEL_ID }}
           CLICKUP_WORKSPACE_ID: '90121494701'
+          GITHUB_REPOSITORY: ${{ github.repository }}
+
+      - name: Commit the new reports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/
+          if git diff --cached --quiet; then
+            echo "No new reports to commit."
+          else
+            git commit -m "add lighthouse reports for $(date -u +%Y-%m-%d)"
+            git push
+          fi
